@@ -1175,6 +1175,8 @@ def generate(args, is_encr_enabled=False, encr_key=None):
         encr_key = generate_key(args)
 
     input_files = args.input if type(args.input) == list else [args.input]
+    input_error = None
+
 
     with open(args.output, 'wb') as output_file,\
         nvs_open(output_file, input_size, args.version,
@@ -1196,15 +1198,24 @@ def generate(args, is_encr_enabled=False, encr_key=None):
                             raise InputError('Length of key `%s` should be <= 15 characters.' % row['key'])
                         write_entry(nvs_obj, row['key'], row['type'], row['encoding'], row['value'])
                     except InputError as e:
-                        log.err(str(e))
-                        filedir, filename = os.path.split(args.output)
-                        if filename:
-                            log.warn('NVS binary not created...')
-                            os.remove(args.output)
-                        if is_dir_new and not filedir == os.getcwd():
-                            log.warn('Output dir not created...')
-                            os.rmdir(filedir)
-                        log.die(str(e), exit_code=-2)
+                        # Record the error and stop; the output file is still open here,
+                        # and Windows refuses to delete an open file, so the cleanup
+                        # below must run after the `with` block has closed it.
+                        input_error = e
+                        break
+            if input_error is not None:
+                break
+
+    if input_error is not None:
+        log.err(str(input_error))
+        filedir, filename = os.path.split(args.output)
+        if filename:
+            log.warn('NVS binary not created...')
+            os.remove(args.output)
+        if is_dir_new and not filedir == os.getcwd():
+            log.warn('Output dir not created...')
+            os.rmdir(filedir)
+        log.die(str(input_error), exit_code=-2)
 
     log.print('\nCreated NVS binary: ===>', args.output)
 
